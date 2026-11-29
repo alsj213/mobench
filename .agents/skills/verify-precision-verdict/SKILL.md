@@ -38,7 +38,7 @@ Run this before merging any change that touches the gate or the artifact
 shape it reads:
 
 ```bash
-git diff --name-only f4a2ccf..HEAD -- \
+git diff --name-only 7f0ae92..HEAD -- \
   mobench/analysis/correctness.py mobench/validation.py
 ```
 
@@ -96,11 +96,12 @@ inside that bound; a pass is a proof only for that bound.
 
 ## Expected result at the sync commit
 
-At sync commit `f4a2ccfffca2f2b94bf0db0b6ee0815b5671b7e2` the check
+At sync commit `7f0ae92f93cb44742869e84806e76df829325dbb` the check
 **passes**: 29,056 comparisons, exit 0, no PASS without evidence. The six
-counterexample classes below were found at `0e2b07b` and fixed in
-`f4a2ccf`. They stay in the script as regression checks; the tests that lock
-them live in `tests/test_validation.py` under "malformed payloads".
+counterexample classes below were found at `0e2b07b` and fixed by
+`7f0ae92` (PR #5 squash; branch fix commit `f4a2ccf`). They stay in the
+script as regression checks; the tests that lock them live in
+`tests/test_validation.py` under "malformed payloads".
 
 The writer normally supplies a number or text, but `load_artifact` accepts
 any JSON with the `mobench/validate` schema and side `a`. The gate now
@@ -150,14 +151,15 @@ a bug. Do not delete a shape to silence it.
 
 ## Coverage record
 
-- Sync commit: `f4a2ccfffca2f2b94bf0db0b6ee0815b5671b7e2`.
+- Sync commit: `7f0ae92f93cb44742869e84806e76df829325dbb`.
 - Verified code: `mobench/analysis/correctness.py` — `compare_artifacts`,
   `_compare_ppl`, `_compare_greedy`, `_is_number`, `_greedy_payload_error`,
   `_field_diff`, `_coverage_diff`, `_worst`, and the input acceptance in
   `load_artifact`.
 - Regression tests: `tests/test_validation.py` under "malformed payloads"
-  cover the six fixed findings. The failing-test commit is
-  `08d1e12af71ae8444a4267130e358910a137cdc2`; the fix commit is `f4a2ccf`.
+  cover the six fixed findings. PR #5 carries the failing-test commit
+  `08d1e12af71ae8444a4267130e358910a137cdc2` and the fix commit `f4a2ccf`;
+  the squash on main is `7f0ae92`.
 - Exercised by the sanity cases, not exhaustively verified:
   `_first_divergence` and `_divergence_count` (a one-character divergence must
   FAIL at zero tolerance).
@@ -171,11 +173,16 @@ describes the code at the new commit and the finding set is what you expect.
 
 ## Maintenance record
 
+- 2026-11-29T09:59:29Z, commit `7f0ae92f93cb44742869e84806e76df829325dbb`:
+  PR #5 merged as a squash commit. Outcome: **updated**. The sync
+  commit moved from `f4a2ccf` (branch commit) to `7f0ae92` (main).
+  The branch commits `08d1e12` and `f4a2ccf` remain in the PR #5
+  history.
 - 2026-11-29T09:17:34Z, commit `f4a2ccfffca2f2b94bf0db0b6ee0815b5671b7e2`:
   fixed the six findings. Outcome: **updated** (the code changed, the
   verification still describes it, and the check passes). The failing-test
   commit is `08d1e12af71ae8444a4267130e358910a137cdc2`, the fix commit is
-  `f4a2ccf`. The sync commit moved from `0e2b07b` to `f4a2ccf`.
+  `f4a2ccf`. The sync commit moved from `0e2b07b` to `f4a2ccf` on the branch.
 - 2026-11-29T09:00:12Z, commit `0e2b07b46b95d354136b972059f3f0d317eb110f`
   (also the old sync commit): ran the check as-is. Outcome: **bug**. The six
   findings above were unchanged and still reproduced; no covered code changed
@@ -188,7 +195,7 @@ describes the code at the new commit and the finding set is what you expect.
 
 1. Run the check once before reading the diff and record the finding set.
 2. Diff the covered code from the sync commit and read every change:
-   `git diff f4a2ccf..HEAD -- mobench/analysis/correctness.py`.
+   `git diff 7f0ae92..HEAD -- mobench/analysis/correctness.py`.
 3. Decide which change it is:
    - **No effect**: formatting, comments, or error text that the property
      does not read. Rerun and keep the sync commit.
