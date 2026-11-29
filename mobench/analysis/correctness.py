@@ -24,6 +24,11 @@ _EXIT_CODES = {"PASS": 0, "WARN": 0, "FAIL": 2, "UNAVAILABLE": 1,
                "INCOMPARABLE": 1}
 
 
+def _is_number(value):
+    """A JSON number, not a bool (bool is an int subclass)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 class CompareError(Exception):
     """Artifact missing/unreadable/not a validate artifact."""
 
@@ -122,16 +127,41 @@ def _compare_ppl(result, side_a, side_b, ppl_tolerance):
                  "b": {"status": b.get("status"), "reason": b.get("reason")}}
     else:
         va, vb = a.get("value"), b.get("value")
-        entry = {"a": {"value": va}, "b": {"value": vb}}
-        if va == vb:  # 逐位一致：同一文本的解析值
-            entry.update({"verdict": "PASS", "delta_pct": 0.0})
+        if not _is_number(va) or not _is_number(vb):
+            entry = {"verdict": "UNAVAILABLE",
+                     "reason": "ppl value missing or not numeric",
+                     "a": {"status": a.get("status"), "value": va},
+                     "b": {"status": b.get("status"), "value": vb}}
         else:
-            delta = abs(vb - va) / abs(va) * 100.0 if va else None
-            entry["delta_pct"] = round(delta, 4) if delta is not None else None
-            within = (delta is not None and ppl_tolerance is not None
-                      and delta <= ppl_tolerance)
-            entry["verdict"] = "WARN" if within else "FAIL"
+            entry = {"a": {"value": va}, "b": {"value": vb}}
+            if va == vb:  # 逐位一致：同一文本的解析值
+                entry.update({"verdict": "PASS", "delta_pct": 0.0})
+            else:
+                delta = abs(vb - va) / abs(va) * 100.0 if va else None
+                entry["delta_pct"] = round(delta, 4) if delta is not None else None
+                within = (delta is not None and ppl_tolerance is not None
+                          and delta <= ppl_tolerance)
+                entry["verdict"] = "WARN" if within else "FAIL"
     result["instruments"]["ppl"] = entry
+
+
+def _greedy_payload_error(ga, gb):
+    """Reason the greedy payload cannot be compared, or None when it can."""
+    runs_a, runs_b = ga.get("runs"), gb.get("runs")
+    if not isinstance(runs_a, list) or not isinstance(runs_b, list):
+        return "greedy run list missing or not a list"
+    if len(runs_a) != len(runs_b):
+        return "run count mismatch"
+    if not runs_a:
+        return "no runs to compare"
+    for ra, rb in zip(runs_a, runs_b):
+        if not isinstance(ra, dict) or not isinstance(rb, dict):
+            return "run entry is not an object"
+        if ra.get("status") == "ok" and rb.get("status") == "ok":
+            if not isinstance(ra.get("text"), str) or \
+                    not isinstance(rb.get("text"), str):
+                return "run text missing or not a string"
+    return None
 
 
 def _compare_greedy(result, side_a, side_b, tolerance, context):
@@ -145,8 +175,8 @@ def _compare_greedy(result, side_a, side_b, tolerance, context):
             gb.get("status") not in ("ok", "partial"):
         entry.update({"verdict": "UNAVAILABLE",
                       "reason": f"a={ga.get('status')} b={gb.get('status')}"})
-    elif len(ga["runs"]) != len(gb["runs"]):
-        entry.update({"verdict": "UNAVAILABLE", "reason": "run count mismatch"})
+    elif (payload_error := _greedy_payload_error(ga, gb)):
+        entry.update({"verdict": "UNAVAILABLE", "reason": payload_error})
     else:
         for ra, rb in zip(ga["runs"], gb["runs"]):
             run = {"prompt": ra.get("prompt") or rb.get("prompt")}
@@ -154,7 +184,7 @@ def _compare_greedy(result, side_a, side_b, tolerance, context):
                 run.update({"verdict": "UNAVAILABLE",
                             "a": ra.get("reason"), "b": rb.get("reason")})
             else:
-                ta, tb = ra.get("text") or "", rb.get("text") or ""
+                ta, tb = ra.get("text"), rb.get("text")
                 idx = _first_divergence(ta, tb)
                 if idx is None:
                     run.update({"verdict": "PASS", "first_divergence": None,
