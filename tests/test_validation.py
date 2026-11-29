@@ -578,6 +578,117 @@ def test_compare_unavailable_is_not_fabricated(tmp_path):
     assert ppl.get("b") is None or "value" not in ppl.get("b", {})
 
 
+# -- malformed payloads: UNAVAILABLE, never PASS or a crash ----------------
+
+
+def _malformed_pair(tmp_path, mutate):
+    a = make_artifact()
+    b = make_artifact()
+    mutate(a["sides"]["a"]["instruments"])
+    mutate(b["sides"]["a"]["instruments"])
+    return (write_artifact(tmp_path, "a.json", a),
+            write_artifact(tmp_path, "b.json", b))
+
+
+@pytest.mark.parametrize(
+    "bad_value", [None, "1.0", True, {"v": 1.0}, [1.0]],
+    ids=["null", "string", "bool", "dict", "list"])
+def test_compare_ppl_non_numeric_is_unavailable(tmp_path, bad_value):
+    def mutate(inst):
+        inst["ppl"]["value"] = bad_value
+    a, b = _malformed_pair(tmp_path, mutate)
+    result = compare_artifacts(a, b)
+    assert result["verdict"] == "UNAVAILABLE"
+    assert result["exit_code"] == 1
+    assert result["instruments"]["ppl"]["verdict"] == "UNAVAILABLE"
+
+
+def test_compare_ppl_missing_value_is_unavailable(tmp_path):
+    def mutate(inst):
+        del inst["ppl"]["value"]
+    a, b = _malformed_pair(tmp_path, mutate)
+    result = compare_artifacts(a, b)
+    assert result["verdict"] == "UNAVAILABLE"
+    assert result["instruments"]["ppl"]["verdict"] == "UNAVAILABLE"
+
+
+def test_compare_ppl_string_vs_number_is_unavailable_not_crash(tmp_path):
+    a = make_artifact()
+    b = make_artifact()
+    a["sides"]["a"]["instruments"]["ppl"]["value"] = "1.0086"
+    result = compare_artifacts(
+        write_artifact(tmp_path, "a.json", a),
+        write_artifact(tmp_path, "b.json", b))
+    assert result["verdict"] == "UNAVAILABLE"
+    assert result["instruments"]["ppl"]["verdict"] == "UNAVAILABLE"
+
+
+@pytest.mark.parametrize("mutation", ["null", "missing"],
+                         ids=["null", "missing"])
+def test_compare_greedy_missing_text_is_unavailable(tmp_path, mutation):
+    def mutate(inst):
+        run = inst["greedy"]["runs"][0]
+        if mutation == "null":
+            run["text"] = None
+        else:
+            del run["text"]
+    a, b = _malformed_pair(tmp_path, mutate)
+    result = compare_artifacts(a, b)
+    assert result["verdict"] == "UNAVAILABLE"
+    assert result["exit_code"] == 1
+    assert result["instruments"]["greedy"]["verdict"] == "UNAVAILABLE"
+
+
+def test_compare_greedy_empty_runs_is_unavailable(tmp_path):
+    def mutate(inst):
+        inst["greedy"]["runs"] = []
+    a, b = _malformed_pair(tmp_path, mutate)
+    result = compare_artifacts(a, b)
+    assert result["verdict"] == "UNAVAILABLE"
+    assert result["instruments"]["greedy"]["verdict"] == "UNAVAILABLE"
+
+
+@pytest.mark.parametrize("bad_runs", [None, {"prompt": "p"}],
+                         ids=["null", "dict"])
+def test_compare_greedy_runs_not_a_list_is_unavailable(tmp_path, bad_runs):
+    def mutate(inst):
+        inst["greedy"]["runs"] = bad_runs
+    a, b = _malformed_pair(tmp_path, mutate)
+    result = compare_artifacts(a, b)
+    assert result["verdict"] == "UNAVAILABLE"
+    assert result["instruments"]["greedy"]["verdict"] == "UNAVAILABLE"
+
+
+def test_compare_greedy_missing_runs_is_unavailable(tmp_path):
+    def mutate(inst):
+        del inst["greedy"]["runs"]
+    a, b = _malformed_pair(tmp_path, mutate)
+    result = compare_artifacts(a, b)
+    assert result["verdict"] == "UNAVAILABLE"
+    assert result["instruments"]["greedy"]["verdict"] == "UNAVAILABLE"
+
+
+def test_compare_greedy_non_object_run_is_unavailable(tmp_path):
+    def mutate(inst):
+        inst["greedy"]["runs"] = ["not-a-run"]
+    a, b = _malformed_pair(tmp_path, mutate)
+    result = compare_artifacts(a, b)
+    assert result["verdict"] == "UNAVAILABLE"
+    assert result["instruments"]["greedy"]["verdict"] == "UNAVAILABLE"
+
+
+def test_compare_zero_ppl_still_passes(tmp_path):
+    a = write_artifact(tmp_path, "a.json", make_artifact(ppl=0.0))
+    b = write_artifact(tmp_path, "b.json", make_artifact(ppl=0.0))
+    assert compare_artifacts(a, b)["verdict"] == "PASS"
+
+
+def test_compare_empty_greedy_text_still_passes(tmp_path):
+    a = write_artifact(tmp_path, "a.json", make_artifact(text=""))
+    b = write_artifact(tmp_path, "b.json", make_artifact(text=""))
+    assert compare_artifacts(a, b)["verdict"] == "PASS"
+
+
 def test_compare_ppl_tolerance(tmp_path):
     # Arrange: Δ=0.14%
     a = write_artifact(tmp_path, "a.json", make_artifact(ppl=1.0086))
@@ -662,6 +773,23 @@ def test_validate_compare_cli_exit_codes(tmp_path, capsys):
     assert code_fail == 2
     assert json.loads(out_pass)["verdict"] == "PASS"
     assert json.loads(out_fail)["verdict"] == "FAIL"
+
+
+def test_validate_compare_cli_malformed_is_unavailable(tmp_path, capsys):
+    a = make_artifact()
+    b = make_artifact()
+    for art in (a, b):
+        art["sides"]["a"]["instruments"]["ppl"]["value"] = None
+    code = cli_main([
+        "validate", "compare",
+        "--baseline", write_artifact(tmp_path, "a.json", a),
+        "--candidate", write_artifact(tmp_path, "b.json", b),
+        "--json"])
+    out = capsys.readouterr().out
+    assert code == 1
+    payload = json.loads(out)
+    assert payload["verdict"] == "UNAVAILABLE"
+    assert payload["instruments"]["ppl"]["verdict"] == "UNAVAILABLE"
 
 
 def test_validate_compare_cli_human_report_marks_uncovered(tmp_path, capsys):
